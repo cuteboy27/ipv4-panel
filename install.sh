@@ -118,11 +118,23 @@ EOF
 
 systemctl daemon-reload
 systemctl enable --now ipv4-panel.service
-sleep 2
-if curl -fsS "http://127.0.0.1:${PORT}/healthz" >/dev/null 2>&1; then
+ok=0
+for _ in $(seq 1 20); do
+  if curl -fsS "http://127.0.0.1:${PORT}/healthz" >/dev/null 2>&1; then ok=1; break; fi
+  sleep 1
+done
+if [ "$ok" -eq 1 ]; then
   info "Panel is running on port ${PORT}. Open http://SERVER_IP:${PORT}"
 else
-  die "service started but the health check failed. Check: journalctl -u ipv4-panel -n 50"
+  echo "---- service status ----" >&2
+  systemctl --no-pager status ipv4-panel.service >&2 || true
+  echo "---- last log lines ----" >&2
+  journalctl -u ipv4-panel -n 40 --no-pager >&2 || true
+  if command -v ss >/dev/null 2>&1; then
+    echo "---- who uses port ${PORT} ----" >&2
+    ss -ltnp "sport = :${PORT}" >&2 || true
+  fi
+  die "panel did not answer on port ${PORT}. See the log above. Common causes: port ${PORT} already in use, or wrong ADMIN_PASS/settings in $ENV_FILE"
 fi
 
 cat <<EOF
