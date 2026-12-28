@@ -96,7 +96,9 @@ if [ ! -f "$ENV_FILE" ]; then
   chmod 600 "$ENV_FILE"
   info "Saved settings to $ENV_FILE (root only)"
 else
-  info "Keeping existing settings in $ENV_FILE"
+  info "Keeping existing admin settings in $ENV_FILE (host and port updated)"
+  sed -i -e "/^PANEL_HOST=/d" -e "/^PANEL_PORT=/d" "$ENV_FILE"
+  printf 'PANEL_HOST=%s\nPANEL_PORT=%s\n' "$HOST" "$PORT" >> "$ENV_FILE"
 fi
 
 info "Writing systemd unit ipv4-panel.service"
