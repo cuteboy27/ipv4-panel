@@ -7,6 +7,7 @@ Environment (set by the installer):
   INSTALL_TOKEN  one-time token; used once to enroll, then the agent keeps its own secret
   IFACE          network interface that should carry the public IPv4
   STATE_FILE     where the agent secret is saved
+  BANNER_FILE    optional; the SSH login banner. Written as HERO CLOUD / Public IPv4 / Status
 
 Behaviour:
   - Enrolls once with INSTALL_TOKEN and saves the agent secret in STATE_FILE.
@@ -82,6 +83,26 @@ def local_ip(iface):
     return m.group(1) if m else ""
 
 
+def write_banner(path, addr, status, apply):
+    """Write the SSH login banner (shown by sshd on every login). Empty path = no banner."""
+    if not path:
+        return
+    text = "HERO CLOUD\n"
+    text += f"Public IPv4: {addr}\n" if addr else "Public IPv4: none\n"
+    text += f"Status: {status}\n"
+    print(f"banner: {status} {addr or '-'}", flush=True)
+    if not apply:
+        return
+    tmp = path + ".tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+    except OSError as e:
+        print("could not write banner:", e, flush=True)
+
+
 def ip_cmd(action, addr, iface, apply):
     cmd = ["ip", "addr", action, f"{addr}/32", "dev", iface]
     print("+", " ".join(cmd), flush=True)
@@ -104,6 +125,7 @@ def main():
     ap.add_argument("--install-token", default=os.environ.get("INSTALL_TOKEN", ""))
     ap.add_argument("--iface", default=os.environ.get("IFACE", "eth0"))
     ap.add_argument("--state", default=os.environ.get("STATE_FILE", "/var/lib/ipv4-agent/state.json"))
+    ap.add_argument("--banner", default=os.environ.get("BANNER_FILE", ""))
     ap.add_argument("--interval", type=int, default=20)
     ap.add_argument("--apply", action="store_true", help="really add/remove addresses (needs root)")
     a = ap.parse_args()
@@ -161,17 +183,20 @@ def main():
                         if ip_cmd("add", addr, a.iface, a.apply):
                             current = addr
                             print(f"IPv4 {addr} is up on {a.iface}", flush=True)
+                            write_banner(a.banner, addr, "Active", a.apply)
                 elif res.get("action") == "remove":
                     if current:
                         ip_cmd("del", current, a.iface, a.apply)
                         print(f"IPv4 {current} removed ({res.get('reason', 'panel request')})", flush=True)
                         current = None
+                    write_banner(a.banner, "", "Inactive", a.apply)
             except urllib.error.HTTPError as e:
                 if e.code == 401:
                     print("Agent was revoked (IPv4 released or reinstalled). Removing address.", flush=True)
                     if current:
                         ip_cmd("del", current, a.iface, a.apply)
                         current = None
+                    write_banner(a.banner, "", "Inactive", a.apply)
                     try:
                         os.remove(a.state)
                     except OSError:
@@ -188,6 +213,7 @@ def main():
     finally:
         if current:
             ip_cmd("del", current, a.iface, a.apply)
+            write_banner(a.banner, "", "Inactive", a.apply)
     return 0
 
 
