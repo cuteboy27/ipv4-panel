@@ -717,6 +717,15 @@ async function pageIp(el,id){
         </div>
       </div>
 
+      <div class="glass card in d1" style="margin-top:18px">
+        <div class="card-h"><div><div class="eyebrow">Auto note</div><h3 style="margin-top:4px">VPS and dedicated IPv4</h3></div><span class="chip violet">SSH port 22</span></div>
+        <div class="sum-row" style="margin-top:0">
+          <div><small>Main VPS IPv4</small><b class="mono" style="font-size:16px">${esc(ip.vps_ip||'waiting for VPS')}</b></div>
+          <div><small>Dedicated IPv4</small><b class="mono" style="font-size:16px">${esc(ip.address)}</b></div>
+          <div><small>Login</small><b class="mono" style="font-size:16px">ssh root@${esc(ip.address)}</b></div>
+        </div>
+      </div>
+
       <div class="grid g-main" style="margin:18px 0">
         <div class="glass card in d1">
           <div class="card-h"><div><div class="eyebrow">Live bandwidth</div><h3 style="margin-top:4px">Real-time throughput</h3></div>
