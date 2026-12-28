@@ -162,6 +162,20 @@ def locked(fn):
     return wrapper
 
 
+def public_ip_text(raw):
+    """Return the IPv4 text of a client address, or '' if it is not a plain IPv4."""
+    try:
+        return str(ipaddress.IPv4Address(str(raw).strip()))
+    except ValueError:
+        return ""
+
+
+def ip_note(vps_ip, address):
+    lines = [f"Main VPS IPv4: {vps_ip or 'waiting for the VPS to connect'}",
+             f"Dedicated IPv4: {address} · SSH port 22"]
+    return "\n".join(lines)
+
+
 class Panel:
     _IP_SQL = """SELECT i.*, n.name AS node_name, n.country AS country,
                         n.price_per_day AS price_per_day, u.username AS owner
@@ -177,6 +191,9 @@ class Panel:
         self.db.execute("PRAGMA foreign_keys=ON")
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.executescript(SCHEMA)
+        cols = {r["name"] for r in self.db.execute("PRAGMA table_info(ips)")}
+        if "vps_ip" not in cols:
+            self.db.execute("ALTER TABLE ips ADD COLUMN vps_ip TEXT NOT NULL DEFAULT ''")
         self.db.execute("INSERT OR IGNORE INTO settings(key,value) VALUES('registration_open','1')")
         if not self.db.execute("SELECT 1 FROM users WHERE role='admin' LIMIT 1").fetchone():
             pw = admin_pass or secrets.token_urlsafe(12)
@@ -259,6 +276,9 @@ class Panel:
             "user_id": r["user_id"],
             "install_path": f"/i/{r['install_token']}.sh" if install_active else None,
             "install_expires": r["install_expires"] if install_active else 0,
+            "vps_ip": r["vps_ip"] or "",
+            "ssh_port": 22,
+            "note": ip_note(r["vps_ip"] or "", r["address"]),
         }
 
     def _get_ip(self, actor, ip_id):
@@ -351,12 +371,13 @@ class Panel:
         if not row or row["status"] != "active" or row["install_expires"] <= t:
             raise ApiError(401, "Install token is invalid, already used or expired")
         secret = "ag_" + secrets.token_urlsafe(32)
+        vps_ip = public_ip_text(body.get("_remote", ""))
         self.db.execute(
             """UPDATE ips SET agent_hash=?, install_token=NULL, install_expires=0,
-                              last_seen=?, agent_info=? WHERE id=?""",
+                              last_seen=?, agent_info=?, vps_ip=? WHERE id=?""",
             (sha(secret), t, json.dumps({"hostname": str(body.get("hostname", ""))[:64],
-                                         "version": str(body.get("version", ""))[:16]}), row["id"]))
-        return {"agent_secret": secret, "address": row["address"]}
+                                         "version": str(body.get("version", ""))[:16]}), vps_ip, row["id"]))
+        return {"agent_secret": secret, "address": row["address"], "vps_ip": vps_ip}
 
     @locked
     def heartbeat(self, secret, body):
@@ -884,6 +905,7 @@ class Handler(BaseHTTPRequestHandler):
             body = {k: v[0] for k, v in parse_qs(parsed.query).items()}
         else:
             body = self._read_body()
+        body["_remote"] = self.client_address[0]
         secure = "; Secure" if self.server.secure_cookie else ""
 
         if method == "GET" and path == "/api/config":
