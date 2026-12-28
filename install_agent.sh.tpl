@@ -25,6 +25,38 @@ curl -fsSL "$PANEL/agent/ipv4_agent.py" -o /opt/ipv4-agent/ipv4_agent.py.new
 mv /opt/ipv4-agent/ipv4_agent.py.new /opt/ipv4-agent/ipv4_agent.py
 chmod 755 /opt/ipv4-agent/ipv4_agent.py
 
+# SSH login banner: shows HERO CLOUD, the public IPv4 and its status on every SSH login.
+BANNER_FILE="/etc/ipv4-agent/banner.txt"
+printf 'HERO CLOUD\nPublic IPv4: waiting\nStatus: Connecting\n' > "$BANNER_FILE"
+chmod 644 "$BANNER_FILE"
+
+setup_ssh_banner() {
+  local cfg=/etc/ssh/sshd_config
+  [ -f "$cfg" ] || { echo "warning: $cfg not found, SSH banner skipped." >&2; return; }
+  command -v sshd >/dev/null 2>&1 || { echo "warning: sshd not found, SSH banner skipped." >&2; return; }
+  [ -f "$cfg.hero-backup" ] || cp -a "$cfg" "$cfg.hero-backup"
+  local tmp; tmp="$(mktemp)"
+  { echo "Banner $BANNER_FILE"; grep -v -E '^[[:space:]]*Banner[[:space:]]' "$cfg" || true; } > "$tmp"
+  cat "$tmp" > "$cfg"; rm -f "$tmp"
+  if sshd -t 2>/dev/null; then
+    systemctl reload ssh 2>/dev/null || systemctl reload sshd 2>/dev/null || true
+    echo "==> SSH banner is set."
+  else
+    cp -a "$cfg.hero-backup" "$cfg"
+    echo "warning: sshd config test failed, the original sshd_config was restored; SSH banner skipped." >&2
+  fi
+}
+setup_ssh_banner
+
+# Port 22 must be reachable on the public IPv4. sshd listens on all addresses by default,
+# so it answers on the new address too; only a host firewall could block it.
+if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then
+  ufw allow 22/tcp >/dev/null 2>&1 && echo "==> ufw: port 22 allowed."
+fi
+if ! ss -ltn 2>/dev/null | grep -Eq '[:.]22[[:space:]]'; then
+  echo "warning: nothing is listening on port 22 on this VPS. Check sshd." >&2
+fi
+
 # Fresh install: forget any previous enrollment of this name.
 rm -f "/var/lib/ipv4-agent/$NAME.json"
 
@@ -34,6 +66,7 @@ PANEL=$PANEL
 INSTALL_TOKEN=$TOKEN
 IFACE=$IFACE
 STATE_FILE=/var/lib/ipv4-agent/$NAME.json
+BANNER_FILE=$BANNER_FILE
 ENVEOF
 chmod 600 "/etc/ipv4-agent/$NAME.env"
 
